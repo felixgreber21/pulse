@@ -305,7 +305,7 @@ function runSplash() {
     });
     $('#splash-fill').style.transform = 'scaleX(' + shown + ')';
     $('#splash-num').textContent = Math.round(shown * 100) + ' %';
-    if (shown >= 1) setTimeout(hideSplash, 300);
+    if (shown >= 1) setTimeout(hideSplash, 600);
     else requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
