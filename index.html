@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pulse</title>
+<link rel="apple-touch-icon" href="logo.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pulse">
+<meta name="theme-color" content="#001D3D">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='23' fill='%23000'/%3E%3Ccircle cx='50' cy='50' r='39' stroke='%2300FF66' stroke-width='7' fill='none' stroke-linecap='round' pathLength='100' stroke-dasharray='82 18' transform='rotate(-90 50 50)'/%3E%3Ccircle cx='50' cy='50' r='30' stroke='%23FFEA00' stroke-width='7' fill='none' stroke-linecap='round' pathLength='100' stroke-dasharray='77 23' transform='rotate(-90 50 50)'/%3E%3Ccircle cx='50' cy='50' r='21' stroke='%23FF8A00' stroke-width='7' fill='none' stroke-linecap='round' pathLength='100' stroke-dasharray='72 28' transform='rotate(-90 50 50)'/%3E%3Ccircle cx='50' cy='50' r='12' stroke='%23FF2D46' stroke-width='7' fill='none' stroke-linecap='round' pathLength='100' stroke-dasharray='66 34' transform='rotate(-90 50 50)'/%3E%3C/svg%3E">
+<meta name="claude:search" content="Pulse ist eine schlichte Fitnessübersicht, die beim Öffnen die letzten Werte aus Garmin Connect liest. Eine Karte je Wert mit Ring, Skala, Balken oder Graf, dazu eine Seite mit den nächsten Trainings. Dunkelblau, Systemschrift.">
+<style>
+/* Layout: luftig zum Scrollen. Reihen: Schlaf|Schritte, Body Battery, Bereitschaft|Aktivität, Stress, HRV|Ruhepuls. */
+:root{
+  color-scheme:dark;
+  --bg:#001D3D;--card:#0A2C52;--text:#FFFFFF;--text-2:rgba(255,255,255,.68);--track:rgba(255,255,255,.14);--yellow:#FFEA00;
+  --red:#FF2D46;--orange:#FF8A00;--green:#00E05A;--sky:#00AEFF;--violet:#E326D6;--teal:#00E5D0;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  --ease:cubic-bezier(.22,.8,.2,1);
+}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%;background:var(--bg)}
+body{margin:0 auto;max-width:460px;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;font:400 16px/1.25 var(--font);color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+header{padding:calc(env(safe-area-inset-top,0px) + 10px) 12px 8px}
+h1{margin:0;font-size:19px;font-weight:600}
+header p{margin:1px 0 0;font-size:12px;color:var(--text-2)}
+.msg{margin-top:8px;padding:10px 12px;border-radius:12px;background:var(--card);box-shadow:inset 0 0 0 2px var(--yellow);font-size:14px}
+.msg button{display:block;margin-top:6px;min-height:36px;padding:0 14px;border:0;border-radius:9px;background:var(--yellow);color:#001D3D;font:600 14px var(--font);cursor:pointer}
+main{flex:1;display:flex;flex-direction:column;gap:8px;padding:0 12px calc(env(safe-area-inset-bottom,0px) + 10px)}
+.duo{flex:1 1 auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.card{background:var(--card);border-radius:18px;padding:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+h2{margin:0 0 6px;font-size:14px;font-weight:600}
+.big{font-size:40px;line-height:1;font-weight:300;letter-spacing:-.02em}
+.big small{font-size:15px;font-weight:400;letter-spacing:0;color:var(--text-2);margin-left:3px}
+.level{margin:6px 0 0;font-size:16px;font-weight:600}
+.level:empty,.note:empty{display:none}
+.note{margin:3px 0 0;font-size:11.5px;color:var(--text-2)}
+.scale{position:relative;width:100%;margin-top:11px}
+.segs{display:flex;gap:3px}
+.segs i{flex:1;height:8px;border-radius:3px;background:var(--c);transform-origin:left;transition:transform .5s var(--ease);transition-delay:var(--d)}
+.pin{position:absolute;top:-4px;left:var(--p,0%);width:5px;height:16px;margin-left:-2.5px;border-radius:3px;background:#FFFFFF;box-shadow:0 0 0 2px var(--card);transition:left 1.1s var(--ease) .25s}
+.wait .segs i{transform:scaleX(0)}
+.wait .pin{left:0}
+.nodata .pin{display:none}
+/* Schlafring */
+.ring{position:relative;width:min(100px,12.5vh);aspect-ratio:1}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:13;stroke-linecap:round}
+.ring .bgc{stroke:var(--track)}
+.ring .fg{stroke:var(--c,var(--sky));stroke-dasharray:100;stroke-dashoffset:calc(100 - var(--v,0));transition:stroke-dashoffset 1.2s var(--ease)}
+.ring .mid{position:absolute;inset:0;display:grid;place-content:center}
+.ring .big{font-size:30px;font-weight:400}
+.wait .ring .fg,.nodata .ring .fg{stroke-dashoffset:100;stroke-opacity:0}
+/* Schrittebalken */
+.bar{width:100%;height:14px;margin:14px 0 5px;border-radius:99px;background:var(--track);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;background:var(--teal);transform-origin:left;transform:scaleX(var(--v,0));transition:transform 1.2s var(--ease)}
+.wait .bar i{transform:scaleX(0)}
+/* Flache Karten über die ganze Breite: Name links, Wert rechts, Grafik darunter */
+.thin{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:10px;padding:9px 14px 11px;text-align:left}
+.thin h2{margin:0;grid-column:1;grid-row:1}
+.thin .note{margin:0;grid-column:1;grid-row:2}
+.thin .val{grid-column:2;grid-row:1/3;display:flex;align-items:baseline;gap:8px}
+.thin .val .level{margin:0;font-size:14px}
+.thin .big{font-size:30px;font-weight:400}
+.thin .scale,.thin .batt{grid-column:1/3;margin-top:9px}
+.batt{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;height:10px}
+.batt i{position:relative;border-radius:99px;background:var(--track);overflow:hidden}
+.batt i::after{content:"";position:absolute;inset:0;background:var(--c,var(--sky));transform-origin:left;transform:scaleX(0);transition:transform .25s var(--ease);transition-delay:var(--d)}
+.batt i.on::after{transform:scaleX(1)}
+.wait .batt i::after{transform:scaleX(0)}
+.wait .wait .line{display:block;width:100%;margin-top:18px}
+.line .base{stroke:var(--track);stroke-width:1.5}
+.line polyline{fill:none;stroke:var(--sky);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:100;transition:stroke-dashoffset 1.4s var(--ease)}
+.line circle{fill:var(--card);stroke:var(--sky);stroke-width:3;transition:opacity .3s .6s}
+.line circle.last{fill:var(--yellow);stroke:var(--yellow)}
+.line text{fill:var(--text-2);font-size:13px;text-anchor:middle}
+.line text.val{fill:var(--text);font-size:15px;font-weight:600}
+.line text.last{fill:var(--yellow)}
+.wait .line polyline{stroke-dashoffset:100}
+.wait .line circle{opacity:0;transition:none}
+.brand{display:flex;align-items:center;gap:8px;margin-bottom:14px;font-size:17px;font-weight:700}
+.brand img{border-radius:7px}
+/* Luftig zum Scrollen: große Karten, viel Abstand */
+header{padding:18px 16px 16px}
+h1{font-size:23px}
+header p{font-size:14px}
+main{gap:18px;padding:0 16px calc(env(safe-area-inset-bottom,0px) + 48px)}
+.duo{flex:none;gap:14px}
+.card{border-radius:26px;padding:24px 12px}
+.duo .card{min-height:250px;justify-content:flex-start}
+h2{font-size:17px;margin-bottom:16px}
+.big{font-size:56px}
+.big small{font-size:19px}
+.level{margin-top:14px;font-size:21px}
+.note{margin-top:6px;font-size:14px}
+.scale{margin-top:22px}
+.segs i{height:10px}
+.pin{top:-5px;height:20px;width:6px;margin-left:-3px}
+.ring{width:100%;max-width:140px}
+.ring .big{font-size:40px}
+.bar{margin:26px 0 8px;height:16px}
+.thin{padding:24px 22px 26px}
+.thin h2{margin:0;font-size:19px}
+.thin .big{font-size:44px}
+.thin .val .level{font-size:18px}
+.thin .scale,.thin .batt{margin-top:22px}
+.batt{height:14px;gap:4px}
+.prev{margin:12px 0 0;font-size:16px;font-weight:600}
+.prev:empty{display:none}
+.card.plan{display:flex;align-items:stretch;text-align:left;padding:24px 18px}
+.plan h2{font-size:19px}
+.plan ul{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.plan li{display:flex;align-items:center;gap:14px}
+.plan .date{flex:none;width:52px;height:52px;border-radius:14px;background:var(--track);display:grid;place-content:center;text-align:center;font-size:12px;line-height:1.2}
+.plan .date b{font-size:19px}
+.plan .what b{display:block;font-size:17px;font-weight:600}
+.plan .what span{display:block;font-size:14px;color:var(--text-2)}
+.plan .note{margin:0}
+.tabs{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 10px);transform:translateX(-50%);z-index:5;display:flex;gap:4px;padding:4px;border-radius:99px;background:var(--card);box-shadow:0 0 0 1px var(--track),0 6px 18px rgba(0,0,0,.35)}
+.tabs a{display:grid;place-items:center;width:52px;height:38px;border-radius:99px;color:var(--text-2)}
+.tabs a[aria-current=page]{background:var(--yellow);color:#001D3D}
+.tabs svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+body{padding-top:env(safe-area-inset-top,0px);padding-bottom:64px}
+.page{padding:20px 16px calc(env(safe-area-inset-bottom,0px) + 40px);animation:slide .3s var(--ease)}
+.page h1{margin:0}
+.page .sub{margin:2px 0 18px;font-size:14px;color:var(--text-2)}
+@keyframes slide{from{transform:translateX(32px);opacity:.4}}
+@media (prefers-reduced-motion:reduce){.page{animation:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<nav class="tabs" aria-label="Bereiche">
+  <a href="#" id="tab-home" aria-current="page" aria-label="Start" title="Start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5"/></svg></a>
+  <a href="#trainings" id="tab-plan" aria-label="Trainings" title="Trainings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6v12M3.5 9v6M17.5 6v12M20.5 9v6M6.5 12h11"/></svg></a>
+</nav>
+<header>
+  <div class="brand"><img id="logo" alt="" width="26" height="26">Pulse</div>
+  <h1 id="hello">Guten Morgen, Felix</h1>
+  <p id="status" role="status">Hole Werte aus Garmin …</p>
+  <div class="msg" id="msg" hidden><span id="msg-t"></span><button id="retry" type="button">Erneut versuchen</button></div>
+</header>
+
+<main>
+  <div class="duo">
+    <section class="card wait nodata" id="c-sleep">
+      <h2>Schlaf</h2>
+      <div class="ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="bgc" cx="60" cy="60" r="50"/><circle class="fg" cx="60" cy="60" r="50" pathLength="100"/></svg><div class="mid"><div class="big">–</div></div></div>
+      <p class="level"></p><p class="note"></p>
+    </section>
+    <section class="card wait nodata" id="c-steps">
+      <h2>Schritte</h2>
+      <div class="big">–</div>
+      <div class="bar" aria-hidden="true"><i></i></div>
+      <p class="note"></p>
+      <p class="prev"></p>
+    </section>
+  </div>
+
+  <section class="card thin wait nodata" id="c-battery">
+    <h2>Body Battery</h2><p class="note"></p>
+    <div class="val"><div class="big">–</div></div>
+    <div class="batt" aria-hidden="true"><i style="--d:0ms"></i><i style="--d:60ms"></i><i style="--d:120ms"></i><i style="--d:180ms"></i><i style="--d:240ms"></i><i style="--d:300ms"></i><i style="--d:360ms"></i><i style="--d:420ms"></i><i style="--d:480ms"></i><i style="--d:540ms"></i></div>
+  </section>
+
+  <div class="duo">
+    <section class="card wait nodata" id="c-ready">
+      <h2>Bereitschaft</h2>
+      <div class="big">–</div>
+      <div class="scale">
+        <div class="segs" aria-hidden="true"><i style="--c:var(--red);--d:0s"></i><i style="--c:var(--orange);--d:.08s"></i><i style="--c:var(--green);--d:.16s"></i><i style="--c:var(--sky);--d:.24s"></i><i style="--c:var(--violet);--d:.32s"></i></div>
+        <div class="pin" aria-hidden="true"></div>
+      </div>
+      <p class="level"></p><p class="note"></p>
+    </section>
+    <section class="card wait nodata" id="c-act">
+      <h2>Letzte Aktivität</h2>
+      <div class="big">–</div>
+      <p class="level"></p><p class="note"></p>
+    </section>
+  </div>
+
+  <section class="card thin wait nodata" id="c-stress">
+    <h2>Stress</h2><p class="note"></p>
+    <div class="val"><p class="level"></p><div class="big">–</div></div>
+    <div class="scale">
+      <div class="segs" aria-hidden="true"><i style="--c:var(--sky);--d:0s"></i><i style="--c:var(--green);--d:.08s"></i><i style="--c:var(--orange);--d:.16s"></i><i style="--c:var(--red);--d:.24s"></i></div>
+      <div class="pin" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <section class="card wait nodata" id="c-hrv">
+    <h2>HRV</h2>
+    <div class="big">–</div>
+    <div class="scale">
+      <div class="segs" aria-hidden="true"><i style="--c:var(--red);--d:0s"></i><i style="--c:var(--orange);--d:.08s"></i><i style="--c:var(--green);--d:.16s;flex:2"></i><i style="--c:var(--orange);--d:.24s"></i></div>
+      <div class="pin" aria-hidden="true"></div>
+    </div>
+    <p class="level"></p><p class="note"></p>
+  </section>
+
+  <section class="card wait nodata" id="c-rhr">
+    <h2>Ruhepuls</h2>
+    <div class="big">–</div>
+    <svg class="line" viewBox="0 0 320 126" role="img" aria-label="Ruhepuls der letzten 7 Tage"></svg>
+    <p class="note"></p>
+  </section>
+</main>
+
+<section class="page" id="plan-page" hidden aria-labelledby="plan-title">
+  <h1 id="plan-title">Nächste Trainings</h1>
+  <p class="sub">Die nächsten 7 Tage aus Garmin</p>
+  <div class="card plan"><ul></ul><p class="note"></p></div>
+</section>
+
+<script>
+/* Liest bei jedem Öffnen aus Garmin (nur lesen) und zeigt je Wert den neuesten Tag mit Daten, höchstens 7 Tage zurück. */
+const SERVER = 'Garmin', DAYS = 7;
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = s => document.querySelector(s);
+const fmt = n => n.toLocaleString('de-DE');
+const num = v => typeof v === 'number' && isFinite(v) && v >= 0 ? v : null;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+const pad = n => String(n).padStart(2, '0');
+function day(back) {
+  const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - back);
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+}
+function when(date) {
+  if (date === day(0)) return 'heute';
+  if (date === day(1)) return 'gestern';
+  return 'vom ' + new Date(date + 'T12:00').toLocaleDateString('de-AT', { weekday: 'short', day: 'numeric', month: 'numeric' });
+}
+
+/* Antwort des Connectors: JSON, als Text verpackt oder ein Satz wie "No ... found". */
+function unpack(p) {
+  if (p && typeof p === 'object' && typeof p.result === 'string') p = p.result;
+  if (typeof p === 'string') {
+    try { return JSON.parse(p); } catch (e) {
+      if (/^error/i.test(p)) throw { code: 'tool_error', message: p };
+      return null;
+    }
+  }
+  return p ?? null;
+}
+
+let mcp = null;
+async function call(tool, input, again = true) {
+  try {
+    const r = await mcp.callTool(SERVER, tool, input, { cache: false });
+    return unpack(r.payload);
+  } catch (e) {
+    if (again && e.retryable) {
+      await new Promise(ok => setTimeout(ok, e.retryAfterMs || 800 + Math.random() * 800));
+      return call(tool, input, false);
+    }
+    throw e;
+  }
+}
+
+/* --- Darstellung --- */
+const visible = new WeakSet();
+const seen = 'IntersectionObserver' in window && !still ? new IntersectionObserver(entries => entries.forEach(e => {
+  if (!e.isIntersecting) return;
+  seen.unobserve(e.target);
+  show(e.target);
+}), { threshold: 0.55 }) : null;
+
+function show(card) {
+  visible.add(card);
+  card.classList.remove('wait');
+  const el = card.querySelector('[data-count]');
+  if (!el || still) return;
+  const target = +el.dataset.count, start = performance.now();
+  const step = now => {
+    if (+el.dataset.count !== target) return;
+    const t = Math.min(1, (now - start) / 1100);
+    el.textContent = fmt(Math.round(target * (1 - Math.pow(1 - t, 3))));
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/* Setzt Zahl (mit Einheit), Einordnung und Zusatz einer Karte; value null heißt keine Daten. */
+function fill(id, { value = null, text, unit, level = '', color, note = '' }) {
+  const card = $('#c-' + id), big = card.querySelector('.big');
+  const has = value !== null || text !== undefined;
+  card.classList.toggle('nodata', !has);
+  big.textContent = '';
+  const span = document.createElement('span');
+  if (value !== null) {
+    span.dataset.count = value;
+    span.textContent = seen && !visible.has(card) ? '0' : fmt(value);
+  } else span.textContent = has ? text : '–';
+  big.append(span);
+  if (unit && has) { const s = document.createElement('small'); s.textContent = unit; big.append(s); }
+  const l = card.querySelector('.level');
+  if (l) { l.textContent = level; l.style.color = color || ''; }
+  card.querySelector('.note').textContent = has ? note : '';
+  if (seen) { if (!visible.has(card)) { seen.unobserve(card); seen.observe(card); } }
+  else card.classList.remove('wait');
+}
+const pin = (id, percent) => $('#c-' + id + ' .scale').style.setProperty('--p', clamp(percent, 0, 100) + '%');
+const gauge = (id, sel, v) => $('#c-' + id + ' ' + sel).style.setProperty('--v', v);
+
+/* Position auf einer Skala mit gleich breiten Feldern. */
+function onScale(v, bounds) {
+  let i = 0;
+  while (i < bounds.length - 2 && v >= bounds[i + 1]) i++;
+  return (i + clamp((v - bounds[i]) / (bounds[i + 1] - bounds[i]), 0, 1)) / (bounds.length - 1) * 100;
+}
+const pick = (v, steps) => steps.find(s => v < s[0]) || steps[steps.length - 1];
+
+/* --- Karten --- */
+function renderReady(hit) {
+  const v = num(hit?.data.score);
+  if (v === null) return fill('ready', {});
+  const [, level, color] = pick(v, [[25, 'Schlecht', 'var(--red)'], [50, 'Niedrig', 'var(--orange)'], [75, 'Mäßig', 'var(--green)'], [95, 'Hoch', 'var(--sky)'], [101, 'Top', 'var(--violet)']]);
+  pin('ready', onScale(v, [0, 25, 50, 75, 95, 100]));
+  fill('ready', { value: v, level, color, note: hit.date === day(0) ? '' : when(hit.date) });
+}
+
+function renderSleep(hit) {
+  const s = hit?.data, v = num(s?.sleep_score), sec = num(s?.sleep_seconds);
+  if (v === null && sec === null) return fill('sleep', {});
+  const min = sec === null ? null : Math.round(sec / 60);
+  const dur = min === null ? null : Math.floor(min / 60) + ' h ' + pad(min % 60) + ' min';
+  const note = [v === null ? null : dur, hit.date === day(0) ? null : when(hit.date)].filter(Boolean).join(' · ');
+  const [, level, color] = v === null ? [0, '', ''] : pick(v, [[60, 'Schlecht', 'var(--red)'], [80, 'Mäßig', 'var(--orange)'], [90, 'Gut', 'var(--green)'], [101, 'Ausgezeichnet', 'var(--sky)']]);
+  gauge('sleep', '.ring', v ?? 0);
+  $('#c-sleep .ring').style.setProperty('--c', color || 'var(--sky)');
+  if (v === null) fill('sleep', { text: Math.floor(min / 60) + ':' + pad(min % 60), note });
+  else fill('sleep', { value: v, level, color, note });
+}
+
+function renderHrv(hit) {
+  const h = hit?.data, v = num(h?.last_night_avg_hrv_ms);
+  if (v === null) return fill('hrv', {});
+  const low = num(h.baseline_low_upper_ms), a = num(h.baseline_balanced_low_ms), b = num(h.baseline_balanced_upper_ms);
+  const scale = $('#c-hrv .scale');
+  scale.hidden = !(low !== null && a !== null && b !== null && b > a && a > low);
+  if (!scale.hidden) {
+    /* Feldbreiten 20 / 20 / 40 / 20 Prozent */
+    const p = v < low ? 20 * (1 - (low - v) / 10) : v < a ? 20 + 20 * (v - low) / (a - low) : v <= b ? 40 + 40 * (v - a) / (b - a) : 80 + 20 * (v - b) / 10;
+    pin('hrv', p);
+  }
+  const status = { BALANCED: ['Ausgeglichen', 'var(--green)'], UNBALANCED: ['Unausgeglichen', 'var(--orange)'], LOW: ['Niedrig', 'var(--red)'], POOR: ['Schlecht', 'var(--red)'] }[h.status] || ['', ''];
+  const range = a !== null && b !== null ? 'Bereich ' + a + '–' + b : '';
+  fill('hrv', { value: v, unit: 'ms', level: status[0], color: status[1], note: [range, hit.date === day(0) ? null : when(hit.date)].filter(Boolean).join(' · ') });
+}
+
+function renderSummaries(days) {
+  /* days[0] ist heute */
+  const latest = (key, from = 0) => days.slice(from).find(d => num(d.data?.[key]) !== null);
+
+  const bat = latest('bodyBatteryAtWakeTime') || latest('bodyBatteryMostRecentValue');
+  if (!bat) fill('battery', {});
+  else {
+    const wake = num(bat.data.bodyBatteryAtWakeTime);
+    const v = wake ?? bat.data.bodyBatteryMostRecentValue;
+    const batt = $('#c-battery .batt');
+    batt.style.setProperty('--c', v < 30 ? 'var(--red)' : v < 60 ? 'var(--orange)' : 'var(--green)');
+    batt.querySelectorAll('i').forEach((b, i) => b.classList.toggle('on', i < Math.round(v / 10)));
+    fill('battery', { value: v, note: (wake !== null ? 'beim Aufstehen · ' : 'zuletzt · ') + when(bat.date) });
+  }
+
+  renderRhr(days);
+
+  /* Stress und Schritte: der letzte abgeschlossene Tag, nicht der laufende. */
+  const st = latest('averageStressLevel', 1);
+  if (!st) fill('stress', {});
+  else {
+    const v = st.data.averageStressLevel;
+    const [, level, color] = pick(v, [[26, 'Ruhe', 'var(--sky)'], [51, 'Niedrig', 'var(--green)'], [76, 'Mittel', 'var(--orange)'], [101, 'Hoch', 'var(--red)']]);
+    pin('stress', onScale(v, [0, 26, 51, 76, 100]));
+    fill('stress', { value: v, level, color, note: 'Schnitt ' + when(st.date) });
+  }
+
+  /* Schritte: heute groß, der letzte abgeschlossene Tag klein darunter. */
+  const now = num(days[0].data?.totalSteps), prev = latest('totalSteps', 1);
+  $('#c-steps .prev').textContent = prev ? when(prev.date).replace(/^g/, 'G') + ': ' + fmt(prev.data.totalSteps) : '';
+  if (now === null && !prev) fill('steps', {});
+  else {
+    const goal = num(days[0].data?.dailyStepGoal) ?? num(prev?.data.dailyStepGoal);
+    gauge('steps', '.bar', goal && now !== null ? Math.min(1, now / goal) : 0);
+    const note = goal ? 'heute von ' + fmt(goal) : 'heute';
+    if (now === null) fill('steps', { text: '–', note });
+    else fill('steps', { value: now, note });
+  }
+}
+function renderRhr(days) {
+  const list = [...days].reverse().map((d, i) => ({ i, date: d.date, v: num(d.data?.restingHeartRate) }));
+  const points = list.filter(p => p.v !== null);
+  const svg = $('#c-rhr .line');
+  svg.textContent = '';
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (name, attrs, text) => {
+    const n = document.createElementNS(NS, name);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (text !== undefined) n.textContent = text;
+    svg.append(n);
+  };
+  const min = Math.min(...points.map(p => p.v)), max = Math.max(...points.map(p => p.v));
+  const x = i => 22 + i * 276 / (DAYS - 1);
+  const y = v => max === min ? 55 : 82 - (v - min) / (max - min) * 54;
+  const last = points[points.length - 1];
+  el('line', { class: 'base', x1: 8, x2: 312, y1: 98, y2: 98 });
+  list.forEach(p => el('text', { x: x(p.i), y: 119 }, new Date(p.date + 'T12:00').toLocaleDateString('de-AT', { weekday: 'short' }).replace('.', '')));
+  if (points.length) el('polyline', { pathLength: 100, points: points.map(p => x(p.i) + ',' + y(p.v)).join(' ') });
+  for (const p of list) {
+    if (p.v === null) { el('text', { x: x(p.i), y: 60 }, '–'); continue; }
+    el('circle', { cx: x(p.i), cy: y(p.v), r: p === last ? 6 : 4, class: p === last ? 'last' : '' });
+    el('text', { x: x(p.i), y: y(p.v) - 11, class: p === last ? 'val last' : 'val' }, String(p.v));
+  }
+  svg.setAttribute('aria-label', points.length ? 'Ruhepuls: ' + points.map(p => p.v).join(', ') : 'Ruhepuls: noch keine Daten');
+  if (!last) return fill('rhr', {});
+  fill('rhr', { value: last.v, note: 'Schläge pro Minute · ' + when(last.date) });
+}
+function renderActivity(res) {
+  const a = res?.activities?.[0];
+  if (!a) { return fill('act', {}); }
+  const names = { running: 'Laufen', treadmill_running: 'Laufband', trail_running: 'Trailrun', walking: 'Gehen', hiking: 'Wandern', cycling: 'Radfahren', road_biking: 'Rennrad', mountain_biking: 'Mountainbike', indoor_cycling: 'Indoor-Rad', strength_training: 'Krafttraining', lap_swimming: 'Schwimmen', open_water_swimming: 'Schwimmen', resort_skiing: 'Skifahren', backcountry_skiing: 'Skitour' };
+  const name = names[a.type] || a.name || 'Aktivität';
+  const min = num(a.duration_seconds) === null ? null : Math.round(a.duration_seconds / 60);
+  const km = num(a.distance_meters) > 0 ? a.distance_meters / 1000 : null;
+  const date = String(a.start_time || '').slice(0, 10);
+  const note = [date ? when(date) : null, km !== null && min !== null ? min + ' min' : null].filter(Boolean).join(' · ');
+  if (km !== null) fill('act', { text: km.toLocaleString('de-AT', { maximumFractionDigits: 1 }), unit: 'km', level: name, note });
+  else fill('act', { text: min === null ? '–' : String(min), unit: 'min', level: name, note });
+}
+
+/* Trainings aus Garmin Coach und dem Garmin-Kalender, heute bis in 7 Tagen. */
+function renderPlan(list) {
+  const done = new Set();
+  const next = list
+    .filter(w => w.date && w.date.slice(0, 10) >= day(0) && !w.completed && !w.is_rest_day)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .filter(w => { const k = w.date.slice(0, 10) + '|' + w.name; if (done.has(k)) return false; done.add(k); return true; })
+    .slice(0, 5);
+  const ul = $('#plan-page ul');
+  ul.textContent = '';
+  const make = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
+  for (const w of next) {
+    const date = w.date.slice(0, 10), d = new Date(date + 'T12:00');
+    const chip = make('div', undefined, 'date');
+    chip.append(make('span', d.toLocaleDateString('de-AT', { weekday: 'short' }).replace('.', '')), make('b', String(d.getDate())));
+    const sec = num(w.estimated_duration_seconds), m = num(w.estimated_distance_meters);
+    const detail = [date === day(0) ? 'heute' : date === day(-1) ? 'morgen' : null,
+      sec ? Math.round(sec / 60) + ' min' : null,
+      m ? (m / 1000).toLocaleString('de-AT', { maximumFractionDigits: 1 }) + ' km' : null].filter(Boolean).join(' · ');
+    const what = make('div', undefined, 'what');
+    what.append(make('b', w.name || 'Training'), make('span', detail));
+    const li = make('li');
+    li.append(chip, what);
+    ul.append(li);
+  }
+  $('#plan-page .note').textContent = next.length ? '' : 'In Garmin ist kein Training geplant.';
+}
+
+/* --- Laden --- */
+function fail(text) {
+  $('#msg-t').textContent = text;
+  $('#msg').hidden = false;
+}
+const DENIED = ['needs_reauth', 'server_not_connected', 'selection_required', 'blocked_by_policy', 'approval_required', 'not_in_manifest', 'consent_required', 'not_granted', 'capability_disabled'];
+function explain(e) {
+  return {
+    needs_reauth: 'Die Verbindung zu Garmin ist abgelaufen. Verbinde Garmin in Claude unter Einstellungen → Connectors neu.',
+    server_not_connected: 'Garmin ist in Claude nicht verbunden. Prüfe Einstellungen → Connectors.',
+    selection_required: 'Es gibt mehrere Garmin-Connectors. Wähle in der Abfrage von Claude einen aus.',
+    approval_required: 'Die Seite darf Garmin noch nicht lesen. Tippe auf „Erneut versuchen“ und erlaube den Zugriff.',
+    not_in_manifest: 'Der Zugriff auf Garmin wurde nicht erlaubt. Lade die Seite neu und erlaube ihn.'
+  }[e.code] || 'Garmin hat nicht geantwortet (' + (e.code || 'Fehler') + '). Versuch es gleich noch einmal.';
+}
+
+let loading = false, loadedAt = 0;
+async function load() {
+  if (loading) return;
+  loading = true;
+  $('#msg').hidden = true;
+  $('#status').textContent = 'Hole Werte aus Garmin …';
+  const errors = [];
+  const safe = p => p.catch(e => { errors.push(e); return undefined; });
+
+  /* Neuester Tag, für den ein Werkzeug Werte liefert. */
+  const newest = async (tool, key) => {
+    for (let i = 0; i < DAYS; i++) {
+      const data = await call(tool, { date: day(i) });
+      if (data && num(data[key]) !== null) return { date: day(i), data };
+    }
+    return null;
+  };
+
+  try {
+    /* Erst ein einzelner Aufruf, damit Claude nur einmal um Erlaubnis fragt. */
+    const today = await call('get_user_summary', { date: day(0) });
+    let found = !!today?.includesWellnessData;
+    const part = async (job, render) => {
+      const r = await safe(job);
+      if (r !== undefined) { if (r && (r.data || r.activities?.length)) found = true; render(r); }
+    };
+    await Promise.all([
+      part(newest('get_morning_training_readiness', 'score'), renderReady),
+      part(newest('get_sleep_summary', 'sleep_seconds'), renderSleep),
+      part(newest('get_hrv_data', 'last_night_avg_hrv_ms'), renderHrv),
+      part(call('get_activities', { limit: 1 }), renderActivity),
+      (async () => {
+        const [coach, cal] = await Promise.all([
+          safe(call('get_garmin_coach_workouts', { calendar_date: day(0) })),
+          safe(call('get_scheduled_workouts', { start_date: day(0), end_date: day(-7) }))]);
+        if (coach === undefined && cal === undefined) return;
+        renderPlan([...(coach?.workouts || []), ...(cal?.scheduled_workouts || [])]);
+      })(),
+      (async () => {
+        const days = [{ date: day(0), data: today }];
+        const rest = await Promise.all(Array.from({ length: DAYS - 1 }, (_, i) =>
+          safe(call('get_user_summary', { date: day(i + 1) })).then(data => ({ date: day(i + 1), data }))));
+        days.push(...rest);
+        if (days.some(d => num(d.data?.totalSteps) !== null || num(d.data?.restingHeartRate) !== null)) found = true;
+        renderSummaries(days);
+      })()
+    ]);
+    loadedAt = Date.now();
+    $('#status').textContent = new Date().toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' })
+      + (found ? ' · abgefragt ' + new Date().toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' }) : ' · noch keine Daten von Garmin');
+    if (errors.length) fail('Nicht alles konnte geladen werden. ' + explain(errors[0]));
+  } catch (e) {
+    /* Bei entzogenem Zugriff keine alten Werte stehen lassen. */
+    if (DENIED.includes(e.code) && loadedAt) { location.reload(); return; }
+    $('#status').textContent = 'Keine Verbindung zu Garmin';
+    fail(explain(e));
+  } finally {
+    loading = false;
+  }
+}
+
+/* Zwei Ansichten über die Adresse: Übersicht und #trainings. */
+let homeScroll = 0;
+function route() {
+  const plan = location.hash === '#trainings';
+  if (plan && $('#plan-page').hidden) homeScroll = scrollY;
+  $('header').hidden = plan;
+  $('main').hidden = plan;
+  $('#plan-page').hidden = !plan;
+  $('#tab-home').toggleAttribute('aria-current', !plan);
+  $('#tab-plan').toggleAttribute('aria-current', plan);
+  for (const t of [$('#tab-home'), $('#tab-plan')]) if (t.hasAttribute('aria-current')) t.setAttribute('aria-current', 'page');  scrollTo(0, plan ? 0 : homeScroll);
+}
+addEventListener('hashchange', route);
+
+async function start() {
+  route();
+  const h = new Date().getHours();
+  $('#hello').textContent = (h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend') + ', Felix';
+  $('#logo').src = $('link[rel=icon]').href;
+  /* Bis Daten da sind: überall Striche, leere Grafiken. */
+  renderRhr(Array.from({ length: DAYS }, (_, i) => ({ date: day(i) })));
+  for (const id of ['ready', 'sleep', 'battery', 'hrv', 'stress', 'steps', 'act']) fill(id, {});
+  mcp = window.claude?.use ? await window.claude.use('mcp') : null;
+  if (!mcp) {
+    $('#status').textContent = 'Keine Verbindung zu Garmin';
+    return;
+  }
+  $('#retry').addEventListener('click', load);
+  /* Wieder geöffnet (z. B. App aus dem Hintergrund): neu abfragen. */
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - loadedAt > 60000) load(); });
+  load();
+}
+start();
+</script>
+</body>
+</html>
