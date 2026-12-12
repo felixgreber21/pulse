@@ -127,7 +127,7 @@ body{padding-top:env(safe-area-inset-top,0px);padding-bottom:64px}
 .page h1{margin:0}
 .page .sub{margin:2px 0 18px;font-size:14px;color:var(--text-2)}
 @keyframes slide{from{transform:translateX(32px);opacity:.4}}
-.splash{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:var(--bg);transition:opacity .3s}
+.splash{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:var(--bg);transition:opacity .5s ease}
 .splash.done{opacity:0;pointer-events:none}
 .splash svg{width:120px;height:120px}
 .splash circle{fill:none;stroke-width:7;stroke-linecap:round;transform-origin:center;transform:rotate(-90deg);visibility:hidden}
@@ -287,7 +287,7 @@ function hideSplash() {
   splashing = false;
   const box = $('#splash');
   box.classList.add('done');
-  setTimeout(() => box.remove(), 350);
+  setTimeout(() => box.remove(), 550);
   queued.splice(0).forEach(show);
 }
 function runSplash() {
@@ -305,7 +305,7 @@ function runSplash() {
     });
     $('#splash-fill').style.transform = 'scaleX(' + shown + ')';
     $('#splash-num').textContent = Math.round(shown * 100) + ' %';
-    if (shown >= 1) setTimeout(hideSplash, 200);
+    if (shown >= 1) setTimeout(hideSplash, 300);
     else requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
