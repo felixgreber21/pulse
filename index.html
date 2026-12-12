@@ -127,12 +127,28 @@ body{padding-top:env(safe-area-inset-top,0px);padding-bottom:64px}
 .page h1{margin:0}
 .page .sub{margin:2px 0 18px;font-size:14px;color:var(--text-2)}
 @keyframes slide{from{transform:translateX(32px);opacity:.4}}
+.splash{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:var(--bg);transition:opacity .3s}
+.splash.done{opacity:0;pointer-events:none}
+.splash svg{width:120px;height:120px}
+.splash circle{fill:none;stroke-width:7;stroke-linecap:round;transform-origin:center;transform:rotate(-90deg);visibility:hidden}
+.splash b{font-size:18px}
+.splash-bar{width:110px;height:4px;border-radius:99px;background:var(--track);overflow:hidden}
+.splash-bar i{display:block;height:100%;background:var(--yellow);transform-origin:left;transform:scaleX(0)}
+.splash span{font-size:13px;color:var(--text-2)}
 @media (prefers-reduced-motion:reduce){.page{animation:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 
+<div class="splash" id="splash" role="status" aria-label="Pulse lädt">
+  <svg id="splash-logo" viewBox="0 0 100 100" aria-hidden="true">
+    <circle r="39" cx="50" cy="50" stroke="#00FF66" data-len="82"/><circle r="30" cx="50" cy="50" stroke="#FFEA00" data-len="77"/><circle r="21" cx="50" cy="50" stroke="#FF8A00" data-len="72"/><circle r="12" cx="50" cy="50" stroke="#FF2D46" data-len="66"/>
+  </svg>
+  <b>Pulse</b>
+  <div class="splash-bar" aria-hidden="true"><i id="splash-fill"></i></div>
+  <span id="splash-num">0 %</span>
+</div>
 <nav class="tabs" aria-label="Bereiche">
   <a href="#" id="tab-home" aria-current="page" aria-label="Start" title="Start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5"/></svg></a>
   <a href="#trainings" id="tab-plan" aria-label="Trainings" title="Trainings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6v12M3.5 9v6M17.5 6v12M20.5 9v6M6.5 12h11"/></svg></a>
@@ -262,6 +278,40 @@ async function call(tool, input, again = true) {
   }
 }
 
+/* --- Ladebildschirm: folgt dem echten Ladefortschritt, läuft aber mindestens gut eine Sekunde --- */
+let target = 0, shown = 0, splashing = true;
+const queued = [];
+const progress = v => { target = Math.max(target, v); };
+function hideSplash() {
+  if (!splashing) return;
+  splashing = false;
+  const box = $('#splash');
+  box.classList.add('done');
+  setTimeout(() => box.remove(), 350);
+  queued.splice(0).forEach(show);
+}
+function runSplash() {
+  const rings = [...document.querySelectorAll('#splash circle')];
+  let last = null;
+  const step = now => {
+    if (!splashing) return;
+    shown = Math.min(target, shown + (last === null ? 0 : (now - last) / 1200));
+    last = now;
+    rings.forEach((c, i) => {
+      const fill = clamp((shown - i * .07) / (1 - i * .07), 0, 1);
+      const length = 2 * Math.PI * c.r.baseVal.value;
+      c.style.strokeDasharray = (length * c.dataset.len / 100 * fill) + ' ' + length;
+      c.style.visibility = fill > 0 ? 'visible' : 'hidden';
+    });
+    $('#splash-fill').style.transform = 'scaleX(' + shown + ')';
+    $('#splash-num').textContent = Math.round(shown * 100) + ' %';
+    if (shown >= 1) setTimeout(hideSplash, 200);
+    else requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  setTimeout(hideSplash, 8000); /* Sicherheitsnetz: nie hängen bleiben */
+}
+
 /* --- Darstellung --- */
 const visible = new WeakSet();
 const seen = 'IntersectionObserver' in window && !still ? new IntersectionObserver(entries => entries.forEach(e => {
@@ -271,6 +321,7 @@ const seen = 'IntersectionObserver' in window && !still ? new IntersectionObserv
 }), { threshold: 0.55 }) : null;
 
 function show(card) {
+  if (splashing) { queued.push(card); return; }
   visible.add(card);
   card.classList.remove('wait');
   const el = card.querySelector('[data-count]');
@@ -485,7 +536,8 @@ async function load() {
   $('#status').textContent = 'Hole Werte aus Garmin …';
   const errors = [];
   const safe = p => p.catch(e => { errors.push(e); return undefined; });
-
+  let finished = 0;
+  const tick = () => progress(++finished / 7);
   /* Neuester Tag, für den ein Werkzeug Werte liefert. */
   const newest = async (tool, key) => {
     for (let i = 0; i < DAYS; i++) {
@@ -499,8 +551,10 @@ async function load() {
     /* Erst ein einzelner Aufruf, damit Claude nur einmal um Erlaubnis fragt. */
     const today = await call('get_user_summary', { date: day(0) });
     let found = !!today?.includesWellnessData;
+    tick();
     const part = async (job, render) => {
       const r = await safe(job);
+      tick();
       if (r !== undefined) { if (r && (r.data || r.activities?.length)) found = true; render(r); }
     };
     await Promise.all([
@@ -512,6 +566,7 @@ async function load() {
         const [coach, cal] = await Promise.all([
           safe(call('get_garmin_coach_workouts', { calendar_date: day(0) })),
           safe(call('get_scheduled_workouts', { start_date: day(0), end_date: day(-7) }))]);
+        tick();
         if (coach === undefined && cal === undefined) return;
         renderPlan([...(coach?.workouts || []), ...(cal?.scheduled_workouts || [])]);
       })(),
@@ -522,6 +577,7 @@ async function load() {
         days.push(...rest);
         if (days.some(d => num(d.data?.totalSteps) !== null || num(d.data?.restingHeartRate) !== null)) found = true;
         renderSummaries(days);
+        tick();
       })()
     ]);
     loadedAt = Date.now();
@@ -534,6 +590,7 @@ async function load() {
     $('#status').textContent = 'Keine Verbindung zu Garmin';
     fail(explain(e));
   } finally {
+    progress(1);
     loading = false;
   }
 }
@@ -553,6 +610,7 @@ function route() {
 addEventListener('hashchange', route);
 
 async function start() {
+  runSplash();
   route();
   const h = new Date().getHours();
   $('#hello').textContent = (h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend') + ', Felix';
@@ -563,6 +621,7 @@ async function start() {
   mcp = window.claude?.use ? await window.claude.use('mcp') : null;
   if (!mcp) {
     $('#status').textContent = 'Keine Verbindung zu Garmin';
+    progress(1);
     return;
   }
   $('#retry').addEventListener('click', load);
